@@ -350,6 +350,17 @@ architecture plan agreed before building.
     row) and the `/status` page shows a red "Feed failing ×N" badge (hover for
     the error). Disabled/throttled sources aren't attempted, so they don't
     affect the streak.
+  - **Follow-up (same day): retry empty pages.** On the first live run, 3 of
+    5 Autocar articles summarized fine but 2 page fetches came up empty
+    (cause unknown — `wrangler tail` isn't authorized from the dev machine,
+    and the same pages load fine from outside Cloudflare). With no sitemap
+    description to fall back on they had no `rawContent`, so Phase 0 would
+    never pick them up. Two fixes: (1) **Phase 0a `retryFailedScrapes()`**
+    re-tries any article with no `rawContent`/summary on later runs (max 5
+    per run, `MAX_SCRAPE_ATTEMPTS` = 3 total, tracked in the new optional
+    `Article.scrapeAttempts`; skips BBC Urdu), then Phase 0 summarizes it;
+    (2) `scrapeArticle` falls back to the page's `og:description` /
+    `meta description` (≥ 50 chars) when no body text is found.
 
 ## Open questions / paused work
 

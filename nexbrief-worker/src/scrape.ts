@@ -20,6 +20,27 @@ export const SOURCE_SELECTORS: Record<string, string[]> = {
 
 const FALLBACK_SELECTORS = ["article", "main", "div[class*='content']", "div[class*='body']"];
 
+// Last resort when no body text could be found: the page's own short summary
+// from its <meta> tags (og:description first). Better than nothing for a
+// source whose feed has no description (Autocar India's news sitemap).
+const MIN_META_DESCRIPTION_LENGTH = 50;
+
+async function metaDescription(html: string): Promise<string> {
+  const found: Record<string, string> = {};
+  const grab = (key: string) => ({
+    element(el: Element) {
+      const content = el.getAttribute("content")?.trim();
+      if (content && !found[key]) found[key] = content;
+    },
+  });
+  const transformed = new HTMLRewriter()
+    .on("meta[property='og:description']", grab("og"))
+    .on("meta[name='description']", grab("name"))
+    .transform(new Response(html));
+  await transformed.text();
+  return found.og ?? found.name ?? "";
+}
+
 export const EXTRACTION_FAILED = "EXTRACTION_FAILED";
 
 async function collectText(html: string, selectors: string[]): Promise<string> {
@@ -62,6 +83,12 @@ export async function scrapeArticle(url: string, source: string): Promise<string
     for (const fallback of FALLBACK_SELECTORS) {
       const text = await collectText(html, [fallback]);
       if (text.length > 200) return text;
+    }
+
+    const meta = await metaDescription(html);
+    if (meta.length >= MIN_META_DESCRIPTION_LENGTH) {
+      console.warn(`Scrape: no body text found, using meta description for ${url}`);
+      return meta;
     }
 
     return EXTRACTION_FAILED;

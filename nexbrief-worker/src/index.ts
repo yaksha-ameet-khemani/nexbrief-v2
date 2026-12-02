@@ -462,6 +462,9 @@ async function runPipeline(env: Env): Promise<void> {
   console.log("Phase -1: Normalizing any legacy non-English TRANSLATE_SOURCES articles...");
   ({ articles } = await normalizeTranslatedSources(env, articles));
 
+  console.log("Phase 0a: Retrying article pages that came up empty on an earlier run...");
+  await retryFailedScrapes(articles, disabledSources);
+
   console.log("Phase 0: Completing pending backlog summaries...");
   const backlogResult = await processBacklog(env, articles, disabledSources);
   articles = backlogResult.articles;
@@ -587,6 +590,44 @@ async function runPipeline(env: Env): Promise<void> {
   console.log(
     `Pipeline completed. ${newArticles.length} new articles processed this run, ${merged.length} total in store.`,
   );
+}
+
+// An article whose page couldn't be read and whose feed gave no description
+// (e.g. Autocar India — its news sitemap has none) has no rawContent, so
+// processBacklog would never pick it up and it'd sit unsummarized until it
+// ages out. Re-try the page on later runs, up to MAX_SCRAPE_ATTEMPTS in total;
+// on success it gets rawContent and processBacklog summarizes it right after.
+// Mutates the articles in place. Skips TRANSLATE_SOURCES (their content must
+// be translated first, and their feed always carries a description anyway).
+const MAX_SCRAPE_ATTEMPTS = 3;
+const SCRAPE_RETRIES_PER_RUN = 5;
+
+async function retryFailedScrapes(articles: Article[], disabledSources: Set<string>): Promise<void> {
+  const candidates = articles
+    .filter(
+      (a) =>
+        a.rawContent == null &&
+        a.summary == null &&
+        (a.scrapeAttempts ?? 1) < MAX_SCRAPE_ATTEMPTS &&
+        !disabledSources.has(a.source) &&
+        !TRANSLATE_SOURCES.has(a.source),
+    )
+    .slice(0, SCRAPE_RETRIES_PER_RUN);
+  if (candidates.length === 0) return;
+
+  for (const article of candidates) {
+    const scraped = await scrapeArticle(article.url, article.source);
+    if (scraped !== EXTRACTION_FAILED && scraped.length > 0) {
+      article.rawContent = scraped;
+      delete article.scrapeAttempts;
+      console.log(`Phase 0a: Recovered content for ${article.source} | ${article.url}`);
+    } else {
+      article.scrapeAttempts = (article.scrapeAttempts ?? 1) + 1;
+      console.warn(
+        `Phase 0a: Still no content (attempt ${article.scrapeAttempts}/${MAX_SCRAPE_ATTEMPTS}) for ${article.source} | ${article.url}`,
+      );
+    }
+  }
 }
 
 async function processBacklog(

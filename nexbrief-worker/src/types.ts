@@ -17,12 +17,17 @@ export interface Article {
   searchQuery: string | null;
   links: Record<string, string> | null;
   createdAt: string; // ISO 8601
+  // How many times fetching this article's page has come up empty. Only set
+  // for articles that ended up with no content at all (scrape failed and no
+  // feed description to fall back on) — Phase 0's retryFailedScrapes uses it
+  // to retry a few runs and then give up.
+  scrapeAttempts?: number;
 }
 
 // Shape produced by the RSS-fetch phase, before scraping/summarizing has happened.
 export type FetchedArticle = Omit<
   Article,
-  "id" | "rawContent" | "summary" | "summarizedBy" | "searchQuery" | "links" | "createdAt"
+  "id" | "rawContent" | "summary" | "summarizedBy" | "searchQuery" | "links" | "createdAt" | "scrapeAttempts"
 >;
 
 export interface PageResponse<T> {
