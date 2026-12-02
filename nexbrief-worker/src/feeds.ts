@@ -17,7 +17,11 @@ export const RSS_FEEDS: Record<
     category: "general",
     language: "hi",
   },
-  "https://www.autocarindia.com/rss/all": {
+  // Autocar India retired its RSS feeds (every /rss/* URL returns 410 Gone
+  // since late 2026), so it's read from its Google News sitemap instead —
+  // same link/title/date/image per story, just no description. fetchFeed
+  // detects the <urlset> shape and parses it via sitemapItems().
+  "https://www.autocarindia.com/news-sitemap.xml": {
     source: "autocarindia",
     category: "automobile",
     language: "en",
@@ -115,6 +119,43 @@ function extractPublishedAt(item: any): string {
   return new Date().toISOString();
 }
 
+// Turns a Google News sitemap (<urlset><url>…) into the same shape the RSS
+// path builds. Sitemaps carry no description/author, so those stay null —
+// the summary comes from the scraped article body either way.
+function sitemapItems(
+  urlset: any,
+  meta: { source: string; category: string; language: string },
+): FetchedArticle[] {
+  const rawUrls = urlset?.url;
+  const entries: any[] = rawUrls == null ? [] : Array.isArray(rawUrls) ? rawUrls : [rawUrls];
+  const items: FetchedArticle[] = [];
+  for (const entry of entries) {
+    const url = textOf(entry.loc);
+    if (!url) continue;
+    // Video-only pages (e.g. /car-video-reviews/) have no article text to
+    // scrape and the sitemap has no description to fall back on, so they'd
+    // sit unsummarized forever — skip them.
+    if (/\/[^/]*video[^/]*\//.test(new URL(url).pathname)) continue;
+    const news = entry["news:news"] ?? {};
+    const rawDate = textOf(news["news:publication_date"]);
+    const date = rawDate ? new Date(rawDate) : null;
+    const image = firstOf(entry["image:image"]);
+    items.push({
+      title: textOf(news["news:title"]) ?? "No Title",
+      url,
+      source: meta.source,
+      category: meta.category,
+      language: meta.language,
+      thumbnailUrl: image ? textOf(image["image:loc"]) : null,
+      author: null,
+      description: null,
+      publishedAt: date && !isNaN(date.getTime()) ? date.toISOString() : new Date().toISOString(),
+    });
+  }
+  // Newest first, so the per-run fetch limit keeps the freshest stories.
+  return items.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+}
+
 async function fetchFeed(
   feedUrl: string,
   meta: { source: string; category: string; language: string },
@@ -130,6 +171,16 @@ async function fetchFeed(
 
   const xml = await res.text();
   const parsed = parser.parse(xml);
+
+  if (parsed?.urlset) {
+    const results: FetchedArticle[] = [];
+    for (const item of sitemapItems(parsed.urlset, meta)) {
+      if (results.length >= limit) break;
+      if (existingUrls.has(item.url)) continue;
+      results.push(item);
+    }
+    return results;
+  }
 
   const rawItems = parsed?.rss?.channel?.item;
   const items: any[] = rawItems == null ? [] : Array.isArray(rawItems) ? rawItems : [rawItems];
@@ -189,8 +240,12 @@ export async function fetchAllFeeds(
   // source with a growing backlog pull in fewer new articles instead of
   // piling on top of one it hasn't cleared yet, without a hard on/off switch.
   fetchLimits: Map<string, number> = new Map(),
-): Promise<FetchedArticle[]> {
+): Promise<{ articles: FetchedArticle[]; fetchErrors: Map<string, string | null> }> {
   const all: FetchedArticle[] = [];
+  // Every source actually attempted this run → null on success, else the
+  // error message. Skipped (disabled/throttled) sources are left out, so
+  // they don't count toward or reset a failure streak.
+  const fetchErrors = new Map<string, string | null>();
 
   for (const [feedUrl, meta] of Object.entries(RSS_FEEDS)) {
     if (disabledSources.has(meta.source)) {
@@ -205,11 +260,13 @@ export async function fetchAllFeeds(
     try {
       const articles = await fetchFeed(feedUrl, meta, existingUrls, limit);
       all.push(...articles);
+      fetchErrors.set(meta.source, null);
       console.log(`Phase 1 | Source: ${meta.source} | Found ${articles.length} new articles (limit ${limit})`);
     } catch (err) {
       console.error(`Failed to fetch feed: ${meta.source} | Error: ${(err as Error).message}`);
+      fetchErrors.set(meta.source, (err as Error).message);
     }
   }
 
-  return all;
+  return { articles: all, fetchErrors };
 }

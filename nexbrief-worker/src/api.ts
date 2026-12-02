@@ -1,7 +1,14 @@
 import type { Article, Env, PageResponse } from "./types";
-import { clearArticles, loadArticles, loadMeta, loadSourceConfig, saveSourceConfig } from "./store";
+import {
+  clearArticles,
+  loadArticles,
+  loadFeedHealth,
+  loadMeta,
+  loadSourceConfig,
+  saveSourceConfig,
+} from "./store";
 import { ALL_SOURCES } from "./feeds";
-import { MAX_ARTICLES_PER_SOURCE } from "./constants";
+import { FEED_FAILURE_ALERT_THRESHOLD, MAX_ARTICLES_PER_SOURCE } from "./constants";
 
 export const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -90,10 +97,11 @@ interface PendingArticleSummary {
 // rate-limited, how much Groq quota is left (from the last captured response
 // headers), and when the next hourly cron run will fire.
 export async function handleGetStatus(env: Env): Promise<Response> {
-  const [articles, meta, sourceConfig] = await Promise.all([
+  const [articles, meta, sourceConfig, feedHealth] = await Promise.all([
     loadArticles(env),
     loadMeta(env),
     loadSourceConfig(env),
+    loadFeedHealth(env),
   ]);
 
   const summarized = articles.filter((a) => a.summary != null).length;
@@ -162,6 +170,18 @@ export async function handleGetStatus(env: Env): Promise<Response> {
       .filter(([, stats]) => stats.pending >= MAX_ARTICLES_PER_SOURCE)
       .map(([source]) => source),
     autoPauseThreshold: MAX_ARTICLES_PER_SOURCE,
+    // Sources whose feed fetch has failed several runs in a row (e.g. the
+    // publisher retired the feed URL) — otherwise they just silently show
+    // zero articles. Clears itself on the next successful fetch.
+    failingSources: Object.entries(feedHealth)
+      .filter(([, h]) => h.consecutiveFailures >= FEED_FAILURE_ALERT_THRESHOLD)
+      .map(([source, h]) => ({
+        source,
+        consecutiveFailures: h.consecutiveFailures,
+        lastError: h.lastError,
+        lastSuccessAt: h.lastSuccessAt,
+      })),
+    feedFailureThreshold: FEED_FAILURE_ALERT_THRESHOLD,
   });
 }
 

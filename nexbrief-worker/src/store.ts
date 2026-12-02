@@ -1,9 +1,10 @@
-import type { Article, Env, PipelineMeta, SourceConfig } from "./types";
+import type { Article, Env, FeedHealth, PipelineMeta, SourceConfig } from "./types";
 import { canonicalizeUrl } from "./feeds";
 
 const KV_KEY = "articles";
 const META_KEY = "meta";
 const SOURCE_CONFIG_KEY = "sourceConfig";
+const FEED_HEALTH_KEY = "feedHealth";
 const RETENTION_DAYS = 5; // keep a rolling window so the date-picker UI still has yesterday/day-before
 
 export async function loadArticles(env: Env): Promise<Article[]> {
@@ -65,4 +66,19 @@ export async function loadSourceConfig(env: Env): Promise<SourceConfig> {
 
 export async function saveSourceConfig(env: Env, config: SourceConfig): Promise<void> {
   await env.NEXBRIEF_KV.put(SOURCE_CONFIG_KEY, JSON.stringify(config));
+}
+
+export async function loadFeedHealth(env: Env): Promise<FeedHealth> {
+  const raw = await env.NEXBRIEF_KV.get(FEED_HEALTH_KEY);
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw) as FeedHealth;
+  } catch (err) {
+    console.error("store: failed to parse feed health JSON, starting fresh", err);
+    return {};
+  }
+}
+
+export async function saveFeedHealth(env: Env, health: FeedHealth): Promise<void> {
+  await env.NEXBRIEF_KV.put(FEED_HEALTH_KEY, JSON.stringify(health));
 }

@@ -337,7 +337,9 @@ export default function Status() {
                 Each source's new-article fetch budget shrinks by its own pending count each run
                 (backlog-clearing is unaffected) — a source shows "Auto-paused" once pending
                 reaches {status.autoPauseThreshold} and its fetch budget hits zero, resuming on
-                its own as that count drops.
+                its own as that count drops. "Feed failing" means the source's feed itself
+                couldn't be fetched {status.feedFailureThreshold ?? 3}+ runs in a row (hover for
+                the error) — it gets no new articles until that's fixed.
               </p>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
@@ -357,6 +359,7 @@ export default function Status() {
                     {Object.entries(status.bySource).map(([source, stats]) => {
                       const isDisabled = status.disabledSources.includes(source);
                       const isAutoPaused = !isDisabled && status.autoPausedSources.includes(source);
+                      const failing = status.failingSources?.find((f) => f.source === source);
                       return (
                         <tr
                           key={source}
@@ -372,6 +375,18 @@ export default function Status() {
                             {isAutoPaused && (
                               <span className="text-xs text-blue-600 bg-blue-50 rounded-full px-2 py-0.5">
                                 Auto-paused
+                              </span>
+                            )}
+                            {failing && (
+                              <span
+                                className="text-xs text-red-600 bg-red-50 rounded-full px-2 py-0.5"
+                                title={`${failing.lastError ?? "Unknown error"} — last OK: ${
+                                  failing.lastSuccessAt
+                                    ? new Date(failing.lastSuccessAt).toLocaleString()
+                                    : "never (since tracking began)"
+                                }`}
+                              >
+                                Feed failing ×{failing.consecutiveFailures}
                               </span>
                             )}
                           </td>

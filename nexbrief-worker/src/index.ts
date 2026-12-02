@@ -10,7 +10,15 @@ import {
   RATE_LIMIT_PACING_MS,
   getLastRateLimitInfo,
 } from "./groq";
-import { loadArticles, saveArticles, existingUrlSet, saveMeta, loadSourceConfig } from "./store";
+import {
+  loadArticles,
+  saveArticles,
+  existingUrlSet,
+  saveMeta,
+  loadSourceConfig,
+  loadFeedHealth,
+  saveFeedHealth,
+} from "./store";
 import {
   handleGetArticles,
   handleGetStatus,
@@ -297,6 +305,27 @@ async function normalizeTranslatedSources(
   return { articles, migrated };
 }
 
+// Updates each attempted source's failure streak (see FeedHealthEntry).
+// Saved right after Phase 1 so it's recorded even if a later phase throws.
+async function recordFeedHealth(env: Env, fetchErrors: Map<string, string | null>): Promise<void> {
+  if (fetchErrors.size === 0) return;
+  const health = await loadFeedHealth(env);
+  const now = new Date().toISOString();
+  for (const [source, error] of fetchErrors) {
+    const prev = health[source] ?? {
+      consecutiveFailures: 0,
+      lastError: null,
+      lastFailureAt: null,
+      lastSuccessAt: null,
+    };
+    health[source] =
+      error == null
+        ? { ...prev, consecutiveFailures: 0, lastSuccessAt: now }
+        : { ...prev, consecutiveFailures: prev.consecutiveFailures + 1, lastError: error, lastFailureAt: now };
+  }
+  await saveFeedHealth(env, health);
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -422,7 +451,9 @@ async function runPipeline(env: Env): Promise<void> {
   // in Phase 2+3, after the AI-heavy repair/normalize/backlog phases.
   console.log("Phase 1: Fetching RSS...");
   const existingUrls = existingUrlSet(articles);
-  const newRaw = interleaveBySource(await fetchAllFeeds(existingUrls, disabledSources, fetchLimits));
+  const { articles: fetched, fetchErrors } = await fetchAllFeeds(existingUrls, disabledSources, fetchLimits);
+  const newRaw = interleaveBySource(fetched);
+  await recordFeedHealth(env, fetchErrors);
   console.log(`Phase 1: Completed. ${newRaw.length} new articles found.`);
 
   console.log("Phase -2: Repairing any TRANSLATE_SOURCES articles stuck with untranslated text...");

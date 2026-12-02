@@ -23,6 +23,13 @@ export interface PendingArticleSummary {
   publishedAt: string;
 }
 
+export interface FailingSource {
+  source: string;
+  consecutiveFailures: number;
+  lastError: string | null;
+  lastSuccessAt: string | null;
+}
+
 export interface StatusResponse {
   serverTime: string;
   nextRunAt: string;
@@ -43,4 +50,8 @@ export interface StatusResponse {
   disabledSources: string[];
   autoPausedSources: string[];
   autoPauseThreshold: number;
+  // Optional so the page still renders against a worker deployed before
+  // feed-health tracking existed.
+  failingSources?: FailingSource[];
+  feedFailureThreshold?: number;
 }

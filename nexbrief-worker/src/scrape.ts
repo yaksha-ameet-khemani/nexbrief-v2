@@ -5,7 +5,10 @@
 export const SOURCE_SELECTORS: Record<string, string[]> = {
   espncricinfo: ["div.ci-article__body", "div[class*='article-body']"],
   bhaskar: ["div.article-body", "div[class*='story-content']"],
-  autocarindia: ["div.article-body", "div[class*='ArticleBody']"],
+  // Autocar India's late-2026 redesign split the body into several
+  // div.review-content blocks (ads between them); the old div.article-body
+  // is gone. Paragraphs + list items only, to skip embedded widgets.
+  autocarindia: ["div.review-content p", "div.review-content li"],
   gadgets360: ["div[class*='article__details']", "div[itemprop='articleBody']"],
   bbc: ["article", "div[data-component='text-block']"],
   // BBC Urdu's page template has no <article> tag and no data-component

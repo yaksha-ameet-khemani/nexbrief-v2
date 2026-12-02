@@ -225,7 +225,9 @@ This section goes through *every* tool, platform, or technology involved in this
 
 **What it is**: A long-standing, standardized web format (XML-based) that news sites and blogs publish, listing their most recent articles with a title, short description, publish date, and a link — specifically designed for other software to consume automatically (as opposed to a regular webpage, meant for humans reading in a browser).
 
-**Why we used it**: It's the standard, official way to get a live feed of "what's new" from a news site without having to scrape the entire homepage — every source used (ESPNCricinfo, Dainik Bhaskar, Autocar India, Gadgets360, BBC, BBC Urdu) publishes one.
+**Why we used it**: It's the standard, official way to get a live feed of "what's new" from a news site without having to scrape the entire homepage — every source used (ESPNCricinfo, Dainik Bhaskar, Gadgets360, BBC, BBC Urdu) publishes one.
+
+**The one exception — Autocar India**: in late 2026 Autocar India switched off its RSS feed (the address now answers "410 Gone", meaning "removed on purpose"). For a while NexBrief just quietly showed no car news. It now reads Autocar India's **news sitemap** instead — a similar machine-readable list the site keeps for Google News, with each story's link, title, date and picture (but no short description). To stop a dead feed going unnoticed again, the `/status` page now shows a red **"Feed failing"** label on any source whose feed couldn't be fetched 3 hours in a row.
 
 ### 5.15 Groq (the AI API)
 

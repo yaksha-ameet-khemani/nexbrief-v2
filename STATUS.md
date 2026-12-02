@@ -326,6 +326,30 @@ architecture plan agreed before building.
     canonical. Saves only when something changed. Doubles as an ongoing
     safety net if the feed ever produces a new pair before Phase 1 sees it.
     Array order isn't preserved — fine, every downstream reader re-sorts.
+- **(2026-12-02) Autocar India is read from its news sitemap, not RSS.**
+  Autocar India retired its RSS feeds: `https://www.autocarindia.com/rss/all`
+  (and every other `/rss/*` URL) returns **410 Gone**. The fetch error was
+  caught and only logged each hour, so the source silently showed 0 articles
+  on the site. Fix:
+  - **Feed URL → `https://www.autocarindia.com/news-sitemap.xml`** (its Google
+    News sitemap, ~36 most-recent stories). `fetchFeed` detects a `<urlset>`
+    response and parses it via `sitemapItems()` in `feeds.ts`: `<loc>` → url,
+    `news:title`, `news:publication_date`, `image:loc` → thumbnail. Sitemaps
+    have **no description/author** (null), so a pending Autocar card has no
+    preview text until it's summarized. Video-only pages (path segment
+    containing `video`) are skipped — nothing to scrape, nothing to fall
+    back on.
+  - **Scrape selectors updated** — the site redesign dropped
+    `div.article-body`; the body is now split across several
+    `div.review-content` blocks, so `scrape.ts` uses
+    `div.review-content p` / `div.review-content li`.
+  - **Feed-failure tracking** so a dead feed can't hide again: Phase 1 records
+    each attempted source's result in a new KV key `feedHealth` (consecutive
+    failures, last error, last success). `/api/status` returns
+    `failingSources` (≥ `FEED_FAILURE_ALERT_THRESHOLD` = 3 failed runs in a
+    row) and the `/status` page shows a red "Feed failing ×N" badge (hover for
+    the error). Disabled/throttled sources aren't attempted, so they don't
+    affect the streak.
 
 ## Open questions / paused work
 

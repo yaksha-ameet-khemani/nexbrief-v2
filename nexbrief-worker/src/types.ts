@@ -63,6 +63,17 @@ export interface SourceConfig {
   disabledSources: string[];
 }
 
+// Per-source record of whether the feed fetch itself is working, kept across
+// runs so a feed that's silently dead (e.g. a publisher retiring its RSS URL)
+// shows up on /status instead of just quietly producing zero articles.
+export interface FeedHealthEntry {
+  consecutiveFailures: number;
+  lastError: string | null;
+  lastFailureAt: string | null; // ISO 8601
+  lastSuccessAt: string | null; // ISO 8601
+}
+export type FeedHealth = Record<string, FeedHealthEntry>;
+
 export interface Env {
   NEXBRIEF_KV: KVNamespace;
   AI: Ai;
